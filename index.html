@@ -1,0 +1,923 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Internet Speed Monitor</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:        #0a0e1a;
+      --bg2:       #111827;
+      --card:      #1a2236;
+      --border:    #2d3748;
+      --text:      #e2e8f0;
+      --muted:     #64748b;
+      --sub:       #94a3b8;
+      --blue:      #3b82f6;
+      --cyan:      #06b6d4;
+      --green:     #10b981;
+      --orange:    #f59e0b;
+      --red:       #ef4444;
+      --radius:    12px;
+      --radius-sm: 8px;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 16px;
+    }
+
+    .container { max-width: 1100px; margin: 0 auto; }
+
+    /* ── HEADER ── */
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+
+    .logo {
+      font-size: clamp(1.2rem, 4vw, 1.7rem);
+      font-weight: 800;
+      background: linear-gradient(135deg, var(--blue), var(--cyan));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+
+    .badge {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 16px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      font-size: .82rem;
+      font-weight: 500;
+    }
+    .dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: var(--muted);
+      transition: background .3s;
+    }
+    .badge.idle    .dot { background: var(--muted); }
+    .badge.testing .dot { background: var(--blue); animation: blink 1s infinite; }
+    .badge.ok      .dot { background: var(--green); }
+    .badge.err     .dot { background: var(--red); }
+
+    @keyframes blink { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:.4;transform:scale(1.4)} }
+
+    /* ── SPEED CARDS ── */
+    .speed-cards {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+    @media (max-width: 480px) { .speed-cards { grid-template-columns: 1fr; } }
+
+    .sc {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px 16px;
+      text-align: center;
+      position: relative;
+      overflow: hidden;
+    }
+    .sc::after {
+      content: '';
+      position: absolute;
+      inset: 0 0 auto 0;
+      height: 3px;
+    }
+    .sc.dl::after { background: linear-gradient(90deg, var(--blue), var(--cyan)); }
+    .sc.ul::after { background: linear-gradient(90deg, var(--green), #059669); }
+    .sc.pg::after { background: linear-gradient(90deg, var(--orange), var(--red)); }
+
+    .sc-icon { font-size: 1.4rem; margin-bottom: 6px; }
+    .sc-lbl  { font-size: .72rem; text-transform: uppercase; letter-spacing: 1px; color: var(--sub); margin-bottom: 6px; }
+    .sc-val  { font-size: clamp(1.8rem, 6vw, 2.8rem); font-weight: 800; line-height: 1; }
+    .sc.dl .sc-val { color: var(--blue); }
+    .sc.ul .sc-val { color: var(--green); }
+    .sc.pg .sc-val { color: var(--orange); }
+    .sc-unit { font-size: .78rem; color: var(--muted); margin-top: 4px; }
+
+    /* ── PANEL ── */
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+      margin-bottom: 20px;
+    }
+    .panel-title {
+      font-size: .75rem;
+      text-transform: uppercase;
+      letter-spacing: 1.2px;
+      color: var(--sub);
+      margin-bottom: 14px;
+    }
+
+    /* ── ROW ── */
+    .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+
+    .field { display: flex; flex-direction: column; gap: 5px; flex: 1; min-width: 140px; }
+    .field label { font-size: .78rem; color: var(--sub); }
+
+    select, input[type="datetime-local"] {
+      background: var(--bg2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
+      font-size: .88rem;
+      width: 100%;
+      outline: none;
+      transition: border-color .2s;
+    }
+    select:focus, input[type="datetime-local"]:focus { border-color: var(--blue); }
+    select option { background: var(--bg2); }
+
+    /* ── TOGGLE ── */
+    .toggle-wrap { display: flex; align-items: center; gap: 8px; }
+    .toggle { position: relative; width: 42px; height: 22px; flex-shrink: 0; }
+    .toggle input { opacity: 0; width: 0; height: 0; }
+    .slider {
+      position: absolute; inset: 0;
+      background: var(--border);
+      border-radius: 11px;
+      cursor: pointer;
+      transition: .25s;
+    }
+    .slider::before {
+      content: '';
+      position: absolute;
+      width: 16px; height: 16px;
+      left: 3px; bottom: 3px;
+      background: #fff;
+      border-radius: 50%;
+      transition: .25s;
+    }
+    .toggle input:checked + .slider { background: var(--blue); }
+    .toggle input:checked + .slider::before { transform: translateX(20px); }
+    .toggle-lbl { font-size: .82rem; color: var(--sub); }
+
+    /* ── BUTTONS ── */
+    .btn {
+      padding: 8px 18px;
+      border: none;
+      border-radius: var(--radius-sm);
+      font-size: .88rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all .2s;
+      white-space: nowrap;
+    }
+    .btn:active { transform: scale(.97); }
+    .btn:disabled { opacity: .45; cursor: not-allowed; }
+
+    .btn-blue { background: linear-gradient(135deg, var(--blue), var(--cyan)); color: #fff; }
+    .btn-blue:not(:disabled):hover { opacity: .88; box-shadow: 0 4px 14px rgba(59,130,246,.4); }
+
+    .btn-ghost { background: transparent; color: var(--sub); border: 1px solid var(--border); }
+    .btn-ghost:not(:disabled):hover { border-color: var(--blue); color: var(--text); }
+
+    .btn-red { background: transparent; color: var(--red); border: 1px solid var(--red); }
+    .btn-red:not(:disabled):hover { background: var(--red); color: #fff; }
+
+    .btn-xs { padding: 5px 11px; font-size: .78rem; }
+
+    /* ── PROGRESS BAR ── */
+    .progress { height: 3px; background: var(--border); border-radius: 2px; margin-top: 12px; overflow: hidden; display: none; }
+    .progress.on { display: block; }
+    .progress-bar {
+      height: 100%;
+      background: linear-gradient(90deg, var(--blue), var(--cyan));
+      border-radius: 2px;
+      animation: sweep 1.8s ease-in-out infinite;
+    }
+    @keyframes sweep { 0%{width:5%;margin-left:0} 50%{width:70%;margin-left:15%} 100%{width:5%;margin-left:95%} }
+    .countdown { font-size: .78rem; color: var(--muted); margin-top: 6px; min-height: 1em; }
+
+    /* ── QUICK RANGE PILLS ── */
+    .pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+
+    /* ── CHART ── */
+    .chart-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .chart-header h2 { font-size: .95rem; font-weight: 600; }
+    .legend { display: flex; gap: 14px; }
+    .leg { display: flex; align-items: center; gap: 6px; font-size: .78rem; color: var(--sub); }
+    .leg-dot { width: 10px; height: 10px; border-radius: 50%; }
+    .chart-wrap { position: relative; height: 280px; }
+    @media (min-width: 600px) { .chart-wrap { height: 360px; } }
+
+    /* ── STATS ── */
+    .stats { display: grid; grid-template-columns: repeat(2,1fr); gap: 14px; margin-bottom: 20px; }
+    @media (min-width: 520px) { .stats { grid-template-columns: repeat(4,1fr); } }
+
+    .stat {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      text-align: center;
+    }
+    .stat-lbl  { font-size: .7rem; text-transform: uppercase; letter-spacing: .8px; color: var(--sub); margin-bottom: 8px; }
+    .stat-val  { font-size: 1.6rem; font-weight: 700; color: var(--blue); }
+    .stat-unit { font-size: .7rem; color: var(--muted); margin-top: 3px; }
+
+    /* ── TABLE ── */
+    .tbl-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: .83rem; }
+    thead tr { border-bottom: 1px solid var(--border); }
+    th { padding: 9px 12px; color: var(--sub); font-weight: 500; font-size: .74rem; text-transform: uppercase; letter-spacing: .5px; text-align: left; }
+    td { padding: 9px 12px; border-bottom: 1px solid rgba(45,55,72,.4); }
+    tr:last-child td { border-bottom: none; }
+    tbody tr:hover { background: rgba(255,255,255,.03); }
+
+    .c-green  { color: var(--green); font-weight: 600; }
+    .c-orange { color: var(--orange); font-weight: 600; }
+    .c-red    { color: var(--red); font-weight: 600; }
+    .c-blue   { color: var(--blue); }
+
+    .empty { text-align: center; padding: 32px; color: var(--muted); font-size: .88rem; }
+
+    /* ── HISTORY HEADER ── */
+    .hist-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 8px; }
+    .hist-head h3 { font-size: .95rem; font-weight: 600; }
+
+    /* ── SCROLLBAR ── */
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: var(--bg2); }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--sub); }
+  </style>
+</head>
+<body>
+<div class="container">
+
+  <!-- HEADER -->
+  <header>
+    <div class="logo">⚡ Speed Monitor</div>
+    <div class="badge idle" id="badge">
+      <div class="dot"></div>
+      <span id="badge-txt">Idle</span>
+    </div>
+  </header>
+
+  <!-- SPEED CARDS -->
+  <div class="speed-cards">
+    <div class="sc dl">
+      <div class="sc-icon">⬇</div>
+      <div class="sc-lbl">Download</div>
+      <div class="sc-val" id="dlVal">--</div>
+      <div class="sc-unit">Mbps</div>
+    </div>
+    <div class="sc pg">
+      <div class="sc-icon">📡</div>
+      <div class="sc-lbl">Latency</div>
+      <div class="sc-val" id="pgVal">--</div>
+      <div class="sc-unit">ms</div>
+    </div>
+    <div class="sc ul">
+      <div class="sc-icon">⬆</div>
+      <div class="sc-lbl">Upload</div>
+      <div class="sc-val" id="ulVal">--</div>
+      <div class="sc-unit">Mbps</div>
+    </div>
+  </div>
+
+  <!-- CONTROLS PANEL -->
+  <div class="panel">
+    <div class="panel-title">Test Configuration</div>
+    <div class="row">
+      <div class="field" style="max-width:200px">
+        <label>Test Interval</label>
+        <select id="interval">
+          <option value="5">Every 5 s</option>
+          <option value="10">Every 10 s</option>
+          <option value="15">Every 15 s</option>
+          <option value="30">Every 30 s</option>
+          <option value="60" selected>Every 1 min</option>
+          <option value="300">Every 5 min</option>
+          <option value="600">Every 10 min</option>
+          <option value="1800">Every 30 min</option>
+        </select>
+      </div>
+      <div class="field" style="flex:0 0 auto">
+        <label>Auto-Test</label>
+        <div class="toggle-wrap">
+          <label class="toggle">
+            <input type="checkbox" id="autoToggle" checked>
+            <span class="slider"></span>
+          </label>
+          <span class="toggle-lbl" id="autoLbl">On</span>
+        </div>
+      </div>
+      <div style="flex:1"></div>
+      <div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">
+        <button class="btn btn-blue" id="runBtn" onclick="runNow()">▶ Run Test</button>
+        <button class="btn btn-red"  onclick="clearAll()">🗑 Clear Storage</button>
+      </div>
+    </div>
+    <div class="progress" id="prog"><div class="progress-bar"></div></div>
+    <div class="countdown" id="cd"></div>
+  </div>
+
+  <!-- FILTER PANEL -->
+  <div class="panel">
+    <div class="panel-title">📅 Filter by Date &amp; Time Range</div>
+    <div class="row">
+      <div class="field">
+        <label>From</label>
+        <input type="datetime-local" id="dtFrom">
+      </div>
+      <div class="field">
+        <label>To</label>
+        <input type="datetime-local" id="dtTo">
+      </div>
+      <div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">
+        <button class="btn btn-blue" onclick="applyFilter()">Apply</button>
+        <button class="btn btn-ghost" onclick="resetFilter()">Reset</button>
+      </div>
+    </div>
+    <div class="pills">
+      <button class="btn btn-ghost btn-xs" onclick="quickRange('1h')">Last 1 h</button>
+      <button class="btn btn-ghost btn-xs" onclick="quickRange('6h')">Last 6 h</button>
+      <button class="btn btn-ghost btn-xs" onclick="quickRange('24h')">Last 24 h</button>
+      <button class="btn btn-ghost btn-xs" onclick="quickRange('7d')">Last 7 d</button>
+      <button class="btn btn-ghost btn-xs" onclick="quickRange('30d')">Last 30 d</button>
+      <button class="btn btn-ghost btn-xs" onclick="quickRange('all')">All</button>
+    </div>
+  </div>
+
+  <!-- CHART -->
+  <div class="panel">
+    <div class="chart-header">
+      <h2>Speed Over Time</h2>
+      <div class="legend">
+        <div class="leg"><div class="leg-dot" style="background:var(--blue)"></div>Download</div>
+        <div class="leg"><div class="leg-dot" style="background:var(--green)"></div>Upload</div>
+      </div>
+    </div>
+    <div class="chart-wrap">
+      <canvas id="chart"></canvas>
+    </div>
+  </div>
+
+  <!-- STATS -->
+  <div class="stats">
+    <div class="stat">
+      <div class="stat-lbl">Avg Download</div>
+      <div class="stat-val" id="sAvg">--</div>
+      <div class="stat-unit">Mbps</div>
+    </div>
+    <div class="stat">
+      <div class="stat-lbl">Peak Download</div>
+      <div class="stat-val" id="sPeak">--</div>
+      <div class="stat-unit">Mbps</div>
+    </div>
+    <div class="stat">
+      <div class="stat-lbl">Min Download</div>
+      <div class="stat-val" id="sMin">--</div>
+      <div class="stat-unit">Mbps</div>
+    </div>
+    <div class="stat">
+      <div class="stat-lbl">Tests Run</div>
+      <div class="stat-val" id="sCount">0</div>
+      <div class="stat-unit">total</div>
+    </div>
+  </div>
+
+  <!-- HISTORY -->
+  <div class="panel">
+    <div class="hist-head">
+      <h3>Test History</h3>
+      <button class="btn btn-ghost btn-xs" onclick="exportCSV()">📥 Export CSV</button>
+    </div>
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Date &amp; Time</th>
+            <th>Download</th>
+            <th>Upload</th>
+            <th>Ping</th>
+            <th>Quality</th>
+          </tr>
+        </thead>
+        <tbody id="tbody">
+          <tr><td colspan="5" class="empty">No tests yet — press ▶ Run Test or wait for auto-test</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+</div><!-- /container -->
+
+<script>
+/* ================================================================
+   DATA — localStorage (no server or file permissions needed)
+================================================================ */
+const STORE = 'spd_monitor_v1';
+let records = [];   // { ts, dl, ul, ping }
+let filter  = { from: null, to: null };
+
+function loadRecords() {
+  try { records = JSON.parse(localStorage.getItem(STORE) || '[]'); }
+  catch { records = []; }
+}
+
+function saveRecords() {
+  if (records.length > 12000) records = records.slice(-12000);
+  try { localStorage.setItem(STORE, JSON.stringify(records)); }
+  catch (e) { console.warn('localStorage full', e); }
+}
+
+/* ================================================================
+   SPEED MEASUREMENT
+================================================================ */
+// Timeout (ms) for each individual fetch — if network is gone it fails fast
+const FETCH_TIMEOUT = 8000;
+
+// Returns a fetch that auto-aborts after FETCH_TIMEOUT ms
+function fetchWithTimeout(url, opts = {}) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT);
+  return fetch(url, { ...opts, signal: ctrl.signal })
+    .finally(() => clearTimeout(timer));
+}
+
+async function measureLatency() {
+  const samples = [];
+  for (let i = 0; i < 3; i++) {
+    const t = performance.now();
+    try {
+      await fetchWithTimeout(
+        `https://speed.cloudflare.com/__down?bytes=1&_n=${Date.now() + i}`,
+        { cache: 'no-store' }
+      );
+      samples.push(performance.now() - t);
+    } catch { /* ignore individual sample failures */ }
+  }
+  // If zero samples came back the connection is down — surface null so
+  // the caller knows to treat this as an offline event
+  return samples.length ? Math.round(samples.reduce((a, b) => a + b) / samples.length) : null;
+}
+
+async function measureDownload() {
+  const bytes = 8 * 1024 * 1024; // 8 MB
+  const url   = `https://speed.cloudflare.com/__down?bytes=${bytes}&_n=${Date.now()}`;
+
+  // Use a generous per-download timeout: base + 1 s per MB expected
+  const ctrl  = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT + 30000); // up to ~38 s
+
+  const t0  = performance.now();
+  let res;
+  try {
+    res = await fetch(url, { cache: 'no-store', signal: ctrl.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+  const reader = res.body.getReader();
+  let received = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    received += value.length;
+  }
+  const secs = (performance.now() - t0) / 1000;
+  return (received * 8) / (secs * 1e6); // Mbps
+}
+
+async function measureUpload() {
+  const bytes = 2 * 1024 * 1024; // 2 MB
+  const form  = new FormData();
+  form.append('data', new Blob([new Uint8Array(bytes)], { type: 'text/plain' }), 'test');
+
+  // no-cors responses have status 0 — AbortController still works for timeout
+  const ctrl  = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT + 15000); // up to ~23 s
+
+  const t0 = performance.now();
+  try {
+    await fetch(`https://speed.cloudflare.com/__up?_n=${Date.now()}`, {
+      method: 'POST',
+      body:   form,
+      mode:   'no-cors',
+      cache:  'no-store',
+      signal: ctrl.signal
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+  const secs = (performance.now() - t0) / 1000;
+  return (bytes * 8) / (secs * 1e6);
+}
+
+/* ================================================================
+   TEST RUNNER
+================================================================ */
+let busy = false;
+
+async function runSpeedTest() {
+  if (busy) return;
+  busy = true;
+  setStatus('testing', 'Measuring latency…');
+  document.getElementById('runBtn').disabled = true;
+  document.getElementById('prog').classList.add('on');
+
+  let dl = null, ul = null, ping = null;
+  try {
+    setStatus('testing', 'Checking connection…');
+    ping = await measureLatency();
+
+    // If latency returned null every sample failed → treat as offline immediately
+    if (ping === null) throw new Error('No network response (offline)');
+
+    document.getElementById('pgVal').textContent = ping;
+    setStatus('testing', 'Download…');
+    dl = await measureDownload();
+    document.getElementById('dlVal').textContent = dl.toFixed(1);
+
+    setStatus('testing', 'Upload…');
+    try {
+      ul = await measureUpload();
+      document.getElementById('ulVal').textContent = ul.toFixed(1);
+    } catch {
+      document.getElementById('ulVal').textContent = '--';
+    }
+
+    records.push({ ts: Date.now(), dl: round2(dl), ul: ul ? round2(ul) : null, ping });
+    saveRecords();
+    refreshUI();
+    setStatus('ok', 'Test complete');
+  } catch (e) {
+    // Internet disconnected — record zeroes so the graph drops to 0
+    const offlineEntry = { ts: Date.now(), dl: 0, ul: 0, ping: null, offline: true };
+    records.push(offlineEntry);
+    saveRecords();
+    document.getElementById('dlVal').textContent = '0';
+    document.getElementById('ulVal').textContent = '0';
+    document.getElementById('pgVal').textContent = '--';
+    refreshUI();
+    setStatus('err', '📵 No Internet');
+    console.warn('Speed test failed (offline?):', e);
+  } finally {
+    document.getElementById('prog').classList.remove('on');
+    document.getElementById('runBtn').disabled = false;
+    busy = false;
+  }
+}
+
+function round2(n) { return Math.round(n * 100) / 100; }
+
+/* ================================================================
+   AUTO-TEST SCHEDULER
+================================================================ */
+let cdTimer    = null;
+let nextTestAt = null;
+
+function startScheduler() {
+  stopScheduler();
+  const iv = +document.getElementById('interval').value;
+  nextTestAt = Date.now() + iv * 1000;
+
+  cdTimer = setInterval(() => {
+    const rem = Math.ceil((nextTestAt - Date.now()) / 1000);
+    if (rem <= 0) {
+      document.getElementById('cd').textContent = '';
+      clearInterval(cdTimer);
+      runSpeedTest().finally(() => {
+        if (document.getElementById('autoToggle').checked) startScheduler();
+      });
+    } else {
+      document.getElementById('cd').textContent = `Next test in ${rem}s`;
+    }
+  }, 1000);
+}
+
+function stopScheduler() {
+  clearInterval(cdTimer);
+  cdTimer = null;
+  nextTestAt = null;
+  document.getElementById('cd').textContent = '';
+}
+
+/* ================================================================
+   CONTROLS
+================================================================ */
+function runNow() {
+  stopScheduler();
+  runSpeedTest().finally(() => {
+    if (document.getElementById('autoToggle').checked) startScheduler();
+  });
+}
+
+function clearAll() {
+  if (!confirm('Clear all speed-test data? This cannot be undone.')) return;
+  records = [];
+  saveRecords();
+  ['dlVal','ulVal','pgVal'].forEach(id => document.getElementById(id).textContent = '--');
+  setStatus('idle', 'Cleared');
+  refreshUI();
+}
+
+document.getElementById('autoToggle').addEventListener('change', e => {
+  document.getElementById('autoLbl').textContent = e.target.checked ? 'On' : 'Off';
+  if (e.target.checked) startScheduler(); else stopScheduler();
+});
+
+document.getElementById('interval').addEventListener('change', () => {
+  if (document.getElementById('autoToggle').checked) startScheduler();
+});
+
+/* ================================================================
+   FILTER
+================================================================ */
+function applyFilter() {
+  const fv = document.getElementById('dtFrom').value;
+  const tv = document.getElementById('dtTo').value;
+  filter.from = fv ? new Date(fv).getTime() : null;
+  filter.to   = tv ? new Date(tv).getTime() : null;
+  refreshUI();
+}
+
+function resetFilter() {
+  filter = { from: null, to: null };
+  document.getElementById('dtFrom').value = '';
+  document.getElementById('dtTo').value   = '';
+  refreshUI();
+}
+
+function quickRange(key) {
+  const now = Date.now();
+  const ms  = { '1h': 36e5, '6h': 216e5, '24h': 864e5, '7d': 6048e5, '30d': 2592e6 };
+  if (key === 'all') { resetFilter(); return; }
+  filter.from = now - ms[key];
+  filter.to   = now;
+  document.getElementById('dtFrom').value = toLocal(new Date(filter.from));
+  document.getElementById('dtTo').value   = toLocal(new Date(filter.to));
+  refreshUI();
+}
+
+function toLocal(d) {
+  const p = n => String(n).padStart(2,'0');
+  return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function filtered() {
+  return records.filter(r =>
+    (filter.from === null || r.ts >= filter.from) &&
+    (filter.to   === null || r.ts <= filter.to)
+  );
+}
+
+/* ================================================================
+   CHART
+================================================================ */
+let chart = null;
+
+function initChart() {
+  const ctx = document.getElementById('chart').getContext('2d');
+  chart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      datasets: [
+        {
+          label: 'Download (Mbps)',
+          data: [],
+          borderColor: '#3b82f6',
+          backgroundColor: 'rgba(59,130,246,.12)',
+          fill: true,
+          tension: .4,
+          pointRadius: 5,
+          pointHoverRadius: 8,
+          pointBackgroundColor: ctx => {
+            const r = ctx.chart.data.datasets[0].data[ctx.dataIndex];
+            return r && r.offline ? '#ef4444' : '#3b82f6';
+          },
+          pointBorderColor: ctx => {
+            const r = ctx.chart.data.datasets[0].data[ctx.dataIndex];
+            return r && r.offline ? '#ef4444' : '#3b82f6';
+          },
+          pointRadius: ctx => {
+            const r = ctx.chart.data.datasets[0].data[ctx.dataIndex];
+            return r && r.offline ? 7 : 4;
+          },
+          borderWidth: 2,
+        },
+        {
+          label: 'Upload (Mbps)',
+          data: [],
+          borderColor: '#10b981',
+          backgroundColor: 'rgba(16,185,129,.07)',
+          fill: true,
+          tension: .4,
+          pointRadius: 4,
+          pointHoverRadius: 7,
+          pointBackgroundColor: '#10b981',
+          borderWidth: 2,
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      animation: { duration: 300 },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: '#1a2236',
+          borderColor: '#2d3748',
+          borderWidth: 1,
+          titleColor: '#94a3b8',
+          bodyColor: '#e2e8f0',
+          padding: 12,
+          callbacks: {
+            title: items =>
+              items.length ? new Date(items[0].parsed.x).toLocaleString() : '',
+            label: item => {
+              const pt = item.raw;
+              if (pt && pt.offline) return ' 📵 No Internet — Speed: 0 Mbps';
+              return ` ${item.dataset.label}: ${item.parsed.y.toFixed(2)} Mbps`;
+            },
+            labelColor: item => {
+              const pt = item.raw;
+              if (pt && pt.offline) return { borderColor: '#ef4444', backgroundColor: '#ef4444' };
+              return undefined;
+            }
+          }
+        }
+      },
+      scales: {
+        x: {
+          type: 'time',
+          time: {
+            displayFormats: {
+              second:  'HH:mm:ss',
+              minute:  'HH:mm',
+              hour:    'MMM d, HH:mm',
+              day:     'MMM d',
+              week:    'MMM d',
+              month:   'MMM yyyy',
+            }
+          },
+          grid:  { color: 'rgba(45,55,72,.5)' },
+          ticks: {
+            color: '#64748b',
+            maxRotation: 0,
+            autoSkip: true,
+            maxTicksLimit: 8,
+          }
+        },
+        y: {
+          beginAtZero: true,
+          grid:  { color: 'rgba(45,55,72,.5)' },
+          ticks: {
+            color: '#64748b',
+            callback: v => v + ' Mbps'
+          }
+        }
+      }
+    }
+  });
+}
+
+function updateChart(data) {
+  if (!chart) return;
+  // Pass full record as data point so tooltip/color callbacks can read r.offline
+  chart.data.datasets[0].data = data.map(r => ({ x: r.ts, y: r.dl, offline: !!r.offline }));
+  chart.data.datasets[1].data = data
+    .filter(r => r.ul !== null)
+    .map(r => ({ x: r.ts, y: r.ul, offline: !!r.offline }));
+  chart.update('none');
+}
+
+/* ================================================================
+   STATS + TABLE
+================================================================ */
+function updateStats(data) {
+  const dls = data.map(r => r.dl).filter(v => v != null);
+  if (!dls.length) {
+    ['sAvg','sPeak','sMin'].forEach(id => document.getElementById(id).textContent = '--');
+    document.getElementById('sCount').textContent = records.length;
+    return;
+  }
+  const sum = dls.reduce((a,b) => a+b, 0);
+  document.getElementById('sAvg').textContent   = (sum / dls.length).toFixed(1);
+  document.getElementById('sPeak').textContent  = Math.max(...dls).toFixed(1);
+  document.getElementById('sMin').textContent   = Math.min(...dls).toFixed(1);
+  document.getElementById('sCount').textContent = records.length;
+}
+
+function qualityLabel(mbps) {
+  if (mbps >= 100) return '<span class="c-green">🟢 Excellent</span>';
+  if (mbps >=  50) return '<span class="c-green">🟢 Very Good</span>';
+  if (mbps >=  20) return '<span class="c-blue">🔵 Good</span>';
+  if (mbps >=   5) return '<span class="c-orange">🟠 Fair</span>';
+  return '<span class="c-red">🔴 Poor</span>';
+}
+
+function dlClass(mbps) {
+  return mbps >= 20 ? 'c-green' : mbps >= 5 ? 'c-orange' : 'c-red';
+}
+
+function updateTable(data) {
+  const tbody = document.getElementById('tbody');
+  if (!data.length) {
+    tbody.innerHTML = '<tr><td colspan="5" class="empty">No records for selected range</td></tr>';
+    return;
+  }
+  const rows = [...data].reverse().slice(0, 100);
+  tbody.innerHTML = rows.map(r => {
+    const offline = !!r.offline;
+    return `
+    <tr style="${offline ? 'background:rgba(239,68,68,.08)' : ''}">
+      <td>${new Date(r.ts).toLocaleString()}</td>
+      <td class="${offline ? 'c-red' : dlClass(r.dl)}">${offline ? '0.00' : r.dl.toFixed(2)}</td>
+      <td>${offline ? '<span class="c-red">0.00</span>' : (r.ul !== null ? `<span class="c-green">${r.ul.toFixed(2)}</span>` : '--')}</td>
+      <td>${r.ping !== null ? r.ping + ' ms' : '--'}</td>
+      <td>${offline ? '<span class="c-red">📵 No Internet</span>' : qualityLabel(r.dl)}</td>
+    </tr>`;
+  }).join('');
+}
+
+/* ================================================================
+   EXPORT CSV
+================================================================ */
+function exportCSV() {
+  const data = filtered();
+  if (!data.length) { alert('No data to export.'); return; }
+  const hdr = 'Timestamp,DateTime,Download Mbps,Upload Mbps,Ping ms';
+  const body = data.map(r =>
+    `${r.ts},"${new Date(r.ts).toLocaleString()}",${r.dl},${r.ul ?? ''},${r.ping ?? ''}`
+  ).join('\n');
+  const blob = new Blob([hdr + '\n' + body], { type: 'text/csv' });
+  const a    = document.createElement('a');
+  a.href     = URL.createObjectURL(blob);
+  a.download = `speed-monitor-${new Date().toISOString().slice(0,10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+/* ================================================================
+   STATUS
+================================================================ */
+function setStatus(type, text) {
+  const b = document.getElementById('badge');
+  b.className = `badge ${type}`;
+  document.getElementById('badge-txt').textContent = text;
+}
+
+/* ================================================================
+   REFRESH
+================================================================ */
+function refreshUI() {
+  const data = filtered();
+  updateChart(data);
+  updateStats(data);
+  updateTable(data);
+}
+
+/* ================================================================
+   INIT
+================================================================ */
+document.addEventListener('DOMContentLoaded', () => {
+  loadRecords();
+  initChart();
+  refreshUI();
+  setStatus('idle', 'Ready');
+  setTimeout(() => {
+    runSpeedTest().finally(() => {
+      if (document.getElementById('autoToggle').checked) startScheduler();
+    });
+  }, 800);
+});
+</script>
+</body>
+</html>
